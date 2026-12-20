@@ -54,16 +54,26 @@ fun makeNestsFilter(
         }.scopedTo(feedSettings)
     if (rooms.isEmpty()) return rooms
 
+    // LFL discovery: query LFL's own relay for kind-30312 voice rooms in addition to
+    // the user's relays, so rooms from that provider surface in the drawer
+    // (see [LFL_DISCOVERY_RELAY]). Skipped when the selection already covers it.
+    val discovery =
+        if (rooms.any { it.relay == LFL_DISCOVERY_RELAY }) {
+            emptyList()
+        } else {
+            filterNestsDiscoveryRooms(since, defaultSince)
+        }
+
     // Add a single presence probe per relay we're already querying for
     // rooms — feeds NestsFeedFilter's freshness gate without forcing
     // the per-card subscription to color the live badge. Already
     // included by [filterNestsGlobal]; for other top-filters we splice
     // it in here so every selection benefits.
-    if (feedSettings is GlobalTopNavPerRelayFilterSet) return rooms
+    if (feedSettings is GlobalTopNavPerRelayFilterSet) return rooms + discovery
     val presenceByRelay =
         rooms
             .map { it.relay }
             .toSet()
             .map { filterNestsPresence(it) }
-    return rooms + presenceByRelay
+    return rooms + presenceByRelay + discovery
 }

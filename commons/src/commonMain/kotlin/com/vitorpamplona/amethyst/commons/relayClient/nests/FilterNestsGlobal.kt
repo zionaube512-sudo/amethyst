@@ -26,6 +26,7 @@ import com.vitorpamplona.amethyst.commons.relayClient.subscriptions.SubPurpose
 import com.vitorpamplona.amethyst.commons.relays.SincePerRelayMap
 import com.vitorpamplona.quartz.nip01Core.relay.client.pool.RelayBasedFilter
 import com.vitorpamplona.quartz.nip01Core.relay.normalizer.NormalizedRelayUrl
+import com.vitorpamplona.quartz.nip01Core.relay.normalizer.normalizeRelayUrl
 import com.vitorpamplona.quartz.nip53LiveActivities.meetingSpaces.MeetingRoomEvent
 import com.vitorpamplona.quartz.nip53LiveActivities.meetingSpaces.MeetingSpaceEvent
 import com.vitorpamplona.quartz.nip53LiveActivities.presence.MeetingRoomPresenceEvent
@@ -39,6 +40,39 @@ import com.vitorpamplona.quartz.utils.TimeUtils
  * need recent samples of.
  */
 private const val PRESENCE_LOOKBACK_SECONDS = 10L * 60L
+
+/**
+ * LFL (Let's Fo Live) publishes its kind-30312 voice rooms on its own relay, which most
+ * users' relay lists don't include, so its rooms never reach the Voice Rooms drawer.
+ * Like zapstore's relay for the Apps feed, the Nests drawer queries this relay in
+ * addition to the user's own; [com.vitorpamplona.amethyst.commons.relayClient.BlockedRelayFilteringClient]
+ * already drops the REQ when the user blocks this relay, so no per-feed check is needed.
+ */
+val LFL_DISCOVERY_RELAY: NormalizedRelayUrl = "wss://relay.letsfo.com".normalizeRelayUrl()
+
+/**
+ * One room-events REQ against the LFL discovery relay, mirroring the per-relay filter
+ * [filterNestsGlobal] builds for the user's relays, narrowed to voice rooms: LFL's
+ * kind-30311 live streams are a different surface and stay out of the Nests drawer.
+ * No presence probe here: LFL rooms carry their status in the event itself, and the
+ * discovery relay should stay a light, single-REQ source.
+ */
+fun filterNestsDiscoveryRooms(
+    since: SincePerRelayMap?,
+    defaultSince: Long?,
+): List<RelayBasedFilter> =
+    listOf(
+        RelayBasedFilter(
+            relay = LFL_DISCOVERY_RELAY,
+            filter =
+                ExplainedFilter(
+                    purpose = SubPurpose.LIVE_ROOMS,
+                    kinds = listOf(MeetingSpaceEvent.KIND),
+                    limit = 300,
+                    since = since?.get(LFL_DISCOVERY_RELAY)?.time ?: defaultSince ?: TimeUtils.oneWeekAgo(),
+                ),
+        ),
+    )
 
 /**
  * Lobby-wide presence probe so [NestsFeedFilter] can hide OPEN rooms
